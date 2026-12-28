@@ -36,6 +36,8 @@ li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid
 <textarea id="text" rows="3" placeholder="مثال: بنادول فاضل 4، كونجستال عاوز 5، ببرونة"></textarea>
 <div class="row"><button id="add" class="p g">ضيف للنواقص</button></div>
 <div class="row"><button id="shoot" class="g">📷 صوّر الفاتورة</button><button id="scan" class="g">🖼️ من الصور</button></div>
+<div class="row"><button id="nbshoot" class="g">📒 صوّر الدفتر</button><button id="nbpick" class="g">📒 دفتر من الصور</button></div>
+<input type="file" id="nbcam" accept="image/*" capture="environment" hidden><input type="file" id="nbfile" accept="image/*" multiple hidden>
 <input type="file" id="cam" accept="image/*" capture="environment" hidden>
 <input type="file" id="file" accept="image/*" multiple hidden>
 <p class="note" id="msg" role="status"></p>
@@ -85,11 +87,8 @@ async function parse(t){
   }
   return localParse(t);
 }
-$('add').onclick=async()=>{
-  const t=$('text').value.trim();if(!t)return say('اكتب أو قول اسم الصنف الأول.');
-  if(!ready)return say('استنى القايمة تحمّل.');if($('add').disabled)return;
-  stopMic();$('add').disabled=true;say('بفرز الأصناف…');
-  const got=await parse(t);lastAdd=[];
+function addItems(got){
+  lastAdd=[];
   for(const g of got){
     if(!g||!g.name)continue;
     const old=items.find(x=>!x.done&&norm(x.name)===norm(g.name));
@@ -98,6 +97,12 @@ $('add').onclick=async()=>{
       left:num(g.left)??old?.left??null,want:num(g.want)??old?.want??null,urgent:!!old?.urgent,done:false};
     lastAdd.push({id:it.id,old:old?{...old}:null});save(it);
   }
+}
+$('add').onclick=async()=>{
+  const t=$('text').value.trim();if(!t)return say('اكتب أو قول اسم الصنف الأول.');
+  if(!ready)return say('استنى القايمة تحمّل.');if($('add').disabled)return;
+  stopMic();$('add').disabled=true;say('بفرز الأصناف…');
+  addItems(await parse(t));
   $('text').value='';$('add').disabled=false;$('undo').hidden=!lastAdd.length;
   say('اتضاف '+lastAdd.length+' صنف.');
 };
@@ -150,6 +155,38 @@ $('mic').onclick=()=>{
   rec.onend=()=>{if(listening)try{rec.start()}catch(e){stopMic()}};
   listening=true;micUI();try{rec.start()}catch(e){noMic()}
 };
+
+/* الدفتر */
+for(const [btn,inp] of [['nbshoot','nbcam'],['nbpick','nbfile']]){
+  $(btn).onclick=()=>{if(!key)return say('حط مفتاح Gemini في الإعدادات الأول.');$(inp).click()};
+  $(inp).onchange=readNotebook;
+}
+async function readNotebook(e){
+  const files=[...e.target.files];e.target.value='';if(!files.length)return;
+  const got=[];let failed=0;$('nbshoot').disabled=$('nbpick').disabled=true;
+  for(let i=0;i<files.length;i++){
+    say('بقرا صفحة '+(i+1)+' من '+files.length+'…');
+    try{
+      const r=await gemini('الصورة صفحة من دفتر نواقص صيدلية بخط اليد (عربي أو إنجليزي). طلّع كل صنف مكتوب زي ما هو من غير ما تترجم أو تغيّر التركيز. تجاهل المشطوب. لو مش متأكد من القراءة خلي sure=false. ما تخمّنش أرقام. رجّع JSON فقط: {"items":[{"name":"","category":"drug أو acc","left":رقم أو null,"want":رقم أو null,"sure":true}]}. left لو مكتوب فاضل، want لو مكتوب عاوز أو رقم الكمية المطلوبة.',await shrink(files[i]));
+      got.push(...(r.items||[]).filter(x=>x&&x.name));
+    }catch(x){failed++}
+  }
+  $('nbshoot').disabled=$('nbpick').disabled=false;
+  const bad=failed?' ('+failed+' صورة ما اتقرتش)':'';
+  if(!got.length)return say('ما قدرتش أطلّع أصناف. صوّر الصفحة أوضح وفي نور كويس.'+bad);
+  say('راجع الأسامي قبل ما تضيفها.'+bad);
+  const box=$('review'),rows=[];box.hidden=false;
+  box.replaceChildren(el('h2',{textContent:'أصناف من الدفتر'}),el('p',{className:'note',textContent:'صلّح أي اسم غلط، وشيل العلامة من اللي مش عاوزه. ⚠️ يعني الخط مش واضح.'}),
+    ...got.map(g=>{const c=el('input',{type:'checkbox',checked:true}),n=el('input',{type:'text',value:g.name,ariaLabel:'اسم الصنف'});rows.push([c,n,g]);
+      const info=[g.left!=null?'فاضل '+g.left:'',g.want!=null?'عاوز '+g.want:'',g.sure===false?'⚠️':''].filter(Boolean).join(' ');
+      return el('div',{className:'row'},c,el('span',{className:'g'},n),el('span',{className:'q',textContent:info}))}),
+    el('div',{className:'row'},el('button',{className:'p g',textContent:'ضيف المتعلّم عليه',onclick:()=>{
+      if(!ready)return say('استنى القايمة تحمّل.');box.hidden=true;
+      addItems(rows.filter(([c,n])=>c.checked&&n.value.trim()).map(([c,n,g])=>({...g,name:n.value.trim()})));
+      $('undo').hidden=!lastAdd.length;say('اتضاف '+lastAdd.length+' صنف.')}}),
+    el('button',{textContent:'إلغاء',onclick:()=>box.hidden=true})));
+  box.scrollIntoView({block:'nearest'});
+}
 
 /* الفواتير */
 async function shrink(f){
