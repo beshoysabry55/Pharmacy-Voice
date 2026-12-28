@@ -1,6 +1,6 @@
 <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>دفتر النواقص</title>
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b7a5c">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;800&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap"><style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;800&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap" media="print" onload="this.media='all'"><style>
 /* عمود واحد: إدخال، تبويبات، قايمة */
 :root{--bg:#f2f6f5;--card:#fff;--fg:#10251f;--muted:#5b716a;--line:#d5e2de;--accent:#0b7a5c;--on:#fff;--warn:#b4530a;--d:'Alexandria',sans-serif;--b:'IBM Plex Sans Arabic',Tahoma,sans-serif}
 @media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1614;--card:#152320;--fg:#e6f2ee;--muted:#93ada5;--line:#27403a;--accent:#3fc79c;--on:#06231a;--warn:#f0a35e;color-scheme:dark}}
@@ -98,11 +98,12 @@ async function aiMerge(manual){
 const num=v=>v===null||v===''||v===undefined||!isFinite(v)?null:Math.max(0,Math.round(+v));
 
 function save(it){
+  if(!ready)return say('ثانية، لسه بيحمّل…');
   const {id,...d}=it;d.by=device;d.at=Date.now();
   fb.setDoc(fb.doc(db,'pharmacies',uid,'items',id),d).catch(()=>say('الحفظ ما تمّش.'));
   const i=items.findIndex(x=>x.id===id),n={id,...d};i<0?items.push(n):items[i]=n;render();
 }
-function drop(id){items=items.filter(x=>x.id!==id);render();fb.deleteDoc(fb.doc(db,'pharmacies',uid,'items',id)).catch(()=>say('المسح ما تمّش.'))}
+function drop(id){if(!ready)return say('ثانية، لسه بيحمّل…');items=items.filter(x=>x.id!==id);render();fb.deleteDoc(fb.doc(db,'pharmacies',uid,'items',id)).catch(()=>say('المسح ما تمّش.'))}
 
 function localParse(t){
   const digits=t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
@@ -142,7 +143,8 @@ function addItems(got){
 }
 $('add').onclick=async()=>{
   const t=$('text').value.trim();if(!t)return say('اكتب أو قول اسم الصنف الأول.');
-  if(!ready)return say('استنى القايمة تحمّل.');if($('add').disabled)return;
+  if($('add').disabled)return;
+  if(!ready){$('add').disabled=true;say('ثانية، بيوصل بحسابك…');for(let i=0;i<100&&!ready;i++)await new Promise(r=>setTimeout(r,150));$('add').disabled=false;if(!ready)return say('لسه ما وصلش. كلامك مكتوب زي ما هو، جرّب تاني.')}
   stopMic();$('add').disabled=true;say('بفرز الأصناف…');
   addItems(await parse(t));
   $('text').value='';$('add').disabled=false;$('undo').hidden=!lastAdd.length;
@@ -283,9 +285,8 @@ async function start(){
     try{await U.signInWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}catch(x){$('lerr').textContent='الإيميل أو كلمة السر غلط، أو مفيش نت.'}};
   $('out').onclick=()=>U.signOut(auth);
   $('savekey').onclick=()=>{const k=$('key').value.trim();fb.setDoc(fb.doc(db,'pharmacies',uid,'meta','settings'),{key:k}).catch(()=>say('الحفظ ما تمّش.'));say('اتحفظ المفتاح لكل موبايلات الصيدلية.')};
-  let auto=new URLSearchParams(location.search).has('rec');
   U.onAuthStateChanged(auth,user=>{
-    unsub.forEach(f=>f());unsub=[];items=[];ready=false;merged=false;key='';stopMic();render();
+    unsub.forEach(f=>f());unsub=[];ready=false;merged=false;key='';if(!user){items=[];stopMic();try{localStorage.removeItem('last')}catch(e){}}render();
     $('login').hidden=!!user;$('app').hidden=!user;if(!user)return;
     uid=user.uid;device=localStorage.getItem('dev')||type;
     $('who').textContent=user.email+' — الموبايل ده: '+device;
@@ -293,13 +294,15 @@ async function start(){
     F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()}).catch(()=>{});
     const fail=()=>$('status').textContent='مقدرتش أحمّل البيانات. راجع قواعد Firestore.';
     unsub=[
-      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),{includeMetadataChanges:true},s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email+' · نسخة 5';render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),{includeMetadataChanges:true},s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;try{localStorage.setItem('last',JSON.stringify({email:user.email,items}))}catch(e){}$('status').textContent=user.email+' · نسخة 6';render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
       F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key;firstMerge()},fail),
       F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>$('devs').textContent='الموبايلات: '+s.docs.map(d=>d.data().name).join('، '),fail)
     ];
     if(auto){auto=false;$('mic').click()}
   });
 }
+let auto=new URLSearchParams(location.search).has('rec');
+try{const last=JSON.parse(localStorage.getItem('last'));if(last){items=last.items||[];$('app').hidden=false;$('status').textContent=last.email;if(auto){auto=false;setTimeout(()=>$('mic').click())}}}catch(e){}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 render();start().catch(()=>document.body.textContent='أول مرة محتاجة نت. اتأكد من الاتصال وافتح التطبيق تاني.');
 </script></body></html>
