@@ -45,7 +45,7 @@ li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid
 <section class="box" id="edit" hidden></section>
 <div class="row tabs" id="tabs"></div>
 <ul id="list"></ul>
-<div class="row"><button id="copy">نسخ القايمة</button><button id="undo" hidden>تراجع عن آخر إضافة</button></div>
+<div class="row"><button id="dedupe">🧹 دمج المكرر</button><button id="copy">نسخ القايمة</button><button id="undo" hidden>تراجع عن آخر إضافة</button></div>
 <details class="box"><summary>الإعدادات</summary><p class="note" id="who"></p><p class="note" id="devs"></p>
 <input type="text" id="key" placeholder="مفتاح Gemini (لقراءة الفواتير)" autocomplete="off"><button id="savekey">حفظ المفتاح</button><button id="out">تسجيل خروج</button></details>
 </main>
@@ -57,7 +57,9 @@ const say=t=>$('msg').textContent=t;
 const norm=s=>String(s).toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim();
 const enNum=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
 const UNITS={'جرام':'جم','غرام':'جم','g':'جم','gm':'جم','gram':'جم','مليجرام':'مجم','ملليجرام':'مجم','ملجم':'مجم','ملغ':'مجم','mg':'مجم','مللي':'مل','ملي':'مل','ml':'مل'};
-const same=s=>norm(enNum(s)).replace(/(\d)(?=[^\d\s.%\/])/g,'$1 ').replace(/([^\d\s.\/])(?=\d)/g,'$1 ').split(' ').map(w=>UNITS[w]||w).join(' ');
+const WORDS={'واحد':1,'وان':1,'اتنين':2,'تلاته':3,'اربعه':4,'خمسه':5,'سته':6,'سبعه':7,'تمانيه':8,'تمنيه':8,'تسعه':9,'عشره':10};
+const words=s=>{const w=s.split(' ');return w.map((x,i)=>WORDS[x]&&UNITS[w[i+1]]||WORDS[x]&&['جم','مجم','مل'].includes(w[i+1])?WORDS[x]:x).join(' ')};
+const same=s=>words(norm(enNum(s))).replace(/(\d)(?=[^\d\s.%\/])/g,'$1 ').replace(/([^\d\s.\/])(?=\d)/g,'$1 ').split(' ').map(w=>UNITS[w]||w).join(' ');
 const low=(a,b)=>a==null?(b??null):b==null?a:Math.min(a,b);
 function fold(a,b){
   const m={...a,left:low(a.left,b.left),want:low(a.want,b.want),urgent:!!(a.urgent||b.urgent)};
@@ -70,14 +72,14 @@ function merge(){
     seen.set(k,first?fold(first,it):it);
   }
 }
-const strength=n=>(enNum(n).match(/\d+(\.\d+)?/g)||[]).map(Number).sort((a,b)=>a-b).join('|');
+const strength=n=>(same(n).match(/\d+(\.\d+)?/g)||[]).map(Number).sort((a,b)=>a-b).join('|');
 let merging=false,again=false;
-async function aiMerge(){
-  if(!key||!navigator.onLine)return;
+async function aiMerge(manual){
+  if(!key||!navigator.onLine){if(manual)say(key?'مفيش نت.':'حط مفتاح Gemini في الإعدادات الأول.');return}
   if(merging){again=true;return}
   const list=items.filter(x=>!x.done).map(x=>({id:x.id,name:x.name}));
-  if(list.length<2)return;
-  merging=true;
+  if(list.length<2){if(manual)say('مفيش مكرر.');return}
+  merging=true;if(manual)say('بدوّر على المكرر…');
   try{
     const r=await gemini('دي قايمة نواقص صيدلية مصرية. طلّع المجموعات اللي هي نفس المنتج بالظبط ومكتوبة بطرق مختلفة (عربي أو إنجليزي أو غلطة إملائية). نفس الاسم التجاري ونفس التركيز ونفس الشكل الدوائي ونفس العبوة بس. البدايل والتركيزات والأشكال المختلفة (أقراص، شراب، حقن، كريم) مش نفس الصنف. لو عندك أي شك ما تجمعهمش. رجّع JSON فقط: {"groups":[["id","id"]]}\nالقايمة: '+JSON.stringify(list));
     const done=[];
@@ -89,8 +91,8 @@ async function aiMerge(){
         done.push(it.name+' = '+first.name);first=fold(first,it);
       }
     }
-    if(done.length){lastAdd=[];$('undo').hidden=true;say('دمجت المكرر: '+done.join('، '))}
-  }catch(e){}
+    if(done.length){lastAdd=[];$('undo').hidden=true;say('دمجت المكرر: '+done.join('، '))}else if(manual)say('مفيش مكرر تاني.')
+  }catch(e){say('الذكاء الاصطناعي ما ردّش (خطأ '+e.message+').')}
   merging=false;if(again){again=false;aiMerge()}
 }
 const num=v=>v===null||v===''||v===undefined||!isFinite(v)?null:Math.max(0,Math.round(+v));
@@ -136,7 +138,7 @@ function addItems(got){
       left:low(num(g.left),old?.left),want:low(num(g.want),old?.want),urgent:!!old?.urgent,done:false};
     lastAdd.push({id:it.id,old:old?{...old}:null});save(it);
   }
-  setTimeout(aiMerge);
+  setTimeout(()=>aiMerge());
 }
 $('add').onclick=async()=>{
   const t=$('text').value.trim();if(!t)return say('اكتب أو قول اسم الصنف الأول.');
@@ -171,6 +173,7 @@ function openEdit(it){
     el('button',{textContent:'امسح نهائي',onclick:()=>{drop(it.id);close()}}),el('button',{textContent:'إلغاء',onclick:close})));
   box.scrollIntoView({block:'nearest'});
 }
+$('dedupe').onclick=()=>{merge();aiMerge(true)};
 $('copy').onclick=async()=>{
   const part=(c,t)=>{const r=items.filter(x=>!x.done&&x.cat===c);return r.length?t+':\n'+r.map(x=>'- '+x.name+(qty(x)?' ('+qty(x)+')':'')+(x.urgent?' ★':'')).join('\n'):''};
   const t=[part('drug','أدوية'),part('acc','إكسسوار')].filter(Boolean).join('\n\n');
@@ -290,7 +293,7 @@ async function start(){
     F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()}).catch(()=>{});
     const fail=()=>$('status').textContent='مقدرتش أحمّل البيانات. راجع قواعد Firestore.';
     unsub=[
-      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email;render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),{includeMetadataChanges:true},s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email+' · نسخة 5';render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
       F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key;firstMerge()},fail),
       F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>$('devs').textContent='الموبايلات: '+s.docs.map(d=>d.data().name).join('، '),fail)
     ];
