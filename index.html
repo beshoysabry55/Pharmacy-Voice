@@ -59,14 +59,39 @@ const enNum=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)
 const UNITS={'جرام':'جم','غرام':'جم','g':'جم','gm':'جم','gram':'جم','مليجرام':'مجم','ملليجرام':'مجم','ملجم':'مجم','ملغ':'مجم','mg':'مجم','مللي':'مل','ملي':'مل','ml':'مل'};
 const same=s=>norm(enNum(s)).replace(/(\d)(?=[^\d\s.%\/])/g,'$1 ').replace(/([^\d\s.\/])(?=\d)/g,'$1 ').split(' ').map(w=>UNITS[w]||w).join(' ');
 const low=(a,b)=>a==null?(b??null):b==null?a:Math.min(a,b);
+function fold(a,b){
+  const m={...a,left:low(a.left,b.left),want:low(a.want,b.want),urgent:!!(a.urgent||b.urgent)};
+  save(m);drop(b.id);return m;
+}
 function merge(){
   const seen=new Map();
   for(const it of items.filter(x=>!x.done).sort((a,b)=>a.id.localeCompare(b.id))){
     const k=same(it.name),first=seen.get(k);
-    if(!first){seen.set(k,it);continue}
-    const m={...first,left:low(first.left,it.left),want:low(first.want,it.want),urgent:!!(first.urgent||it.urgent)};
-    seen.set(k,m);save(m);drop(it.id);
+    seen.set(k,first?fold(first,it):it);
   }
+}
+const strength=n=>(enNum(n).match(/\d+(\.\d+)?/g)||[]).map(Number).sort((a,b)=>a-b).join('|');
+let merging=false,again=false;
+async function aiMerge(){
+  if(!key||!navigator.onLine)return;
+  if(merging){again=true;return}
+  const list=items.filter(x=>!x.done).map(x=>({id:x.id,name:x.name}));
+  if(list.length<2)return;
+  merging=true;
+  try{
+    const r=await gemini('دي قايمة نواقص صيدلية مصرية. طلّع المجموعات اللي هي نفس المنتج بالظبط ومكتوبة بطرق مختلفة (عربي أو إنجليزي أو غلطة إملائية). نفس الاسم التجاري ونفس التركيز ونفس الشكل الدوائي ونفس العبوة بس. البدايل والتركيزات والأشكال المختلفة (أقراص، شراب، حقن، كريم) مش نفس الصنف. لو عندك أي شك ما تجمعهمش. رجّع JSON فقط: {"groups":[["id","id"]]}\nالقايمة: '+JSON.stringify(list));
+    const done=[];
+    for(const g of r.groups||[]){
+      const found=[...new Set(g)].map(id=>items.find(x=>x.id===id&&!x.done)).filter(Boolean).sort((a,b)=>a.id.localeCompare(b.id));
+      let first=found[0];
+      for(const it of found.slice(1)){
+        if(strength(it.name)!==strength(first.name))continue;
+        done.push(it.name+' = '+first.name);first=fold(first,it);
+      }
+    }
+    if(done.length){lastAdd=[];$('undo').hidden=true;say('دمجت المكرر: '+done.join('، '))}
+  }catch(e){}
+  merging=false;if(again){again=false;aiMerge()}
 }
 const num=v=>v===null||v===''||v===undefined||!isFinite(v)?null:Math.max(0,Math.round(+v));
 
@@ -111,6 +136,7 @@ function addItems(got){
       left:low(num(g.left),old?.left),want:low(num(g.want),old?.want),urgent:!!old?.urgent,done:false};
     lastAdd.push({id:it.id,old:old?{...old}:null});save(it);
   }
+  setTimeout(aiMerge);
 }
 $('add').onclick=async()=>{
   const t=$('text').value.trim();if(!t)return say('اكتب أو قول اسم الصنف الأول.');
@@ -239,6 +265,8 @@ function deviceType(model){
   if(/iPhone/.test(u))return'iPhone';if(/iPad/.test(u))return'iPad';
   if(/Android/.test(u))return model||'Android';return'كمبيوتر';
 }
+let merged=false;
+function firstMerge(){if(!merged&&ready&&key){merged=true;aiMerge()}}
 async function start(){
   if(!window.firebaseConfig||firebaseConfig.apiKey==='PUT_HERE'){document.body.textContent='لسه ما حطيتش بيانات Firebase في ملف config.js';return}
   const base='https://www.gstatic.com/firebasejs/10.14.1/firebase-';
@@ -254,7 +282,7 @@ async function start(){
   $('savekey').onclick=()=>{const k=$('key').value.trim();fb.setDoc(fb.doc(db,'pharmacies',uid,'meta','settings'),{key:k}).catch(()=>say('الحفظ ما تمّش.'));say('اتحفظ المفتاح لكل موبايلات الصيدلية.')};
   let auto=new URLSearchParams(location.search).has('rec');
   U.onAuthStateChanged(auth,user=>{
-    unsub.forEach(f=>f());unsub=[];items=[];ready=false;key='';stopMic();render();
+    unsub.forEach(f=>f());unsub=[];items=[];ready=false;merged=false;key='';stopMic();render();
     $('login').hidden=!!user;$('app').hidden=!user;if(!user)return;
     uid=user.uid;device=localStorage.getItem('dev')||type;
     $('who').textContent=user.email+' — الموبايل ده: '+device;
@@ -262,8 +290,8 @@ async function start(){
     F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()}).catch(()=>{});
     const fail=()=>$('status').textContent='مقدرتش أحمّل البيانات. راجع قواعد Firestore.';
     unsub=[
-      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email;render();if(!s.metadata?.fromCache)merge()},fail),
-      F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key},fail),
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email;render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
+      F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key;firstMerge()},fail),
       F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>$('devs').textContent='الموبايلات: '+s.docs.map(d=>d.data().name).join('، '),fail)
     ];
     if(auto){auto=false;$('mic').click()}
