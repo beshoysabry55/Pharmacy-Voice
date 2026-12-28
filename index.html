@@ -82,7 +82,7 @@ async function gemini(prompt,blob){
 }
 async function parse(t){
   if(key&&navigator.onLine){
-    try{const r=await gemini('حوّل كلام صيدلي مصري لأصناف نواقص. رجّع JSON فقط: {"items":[{"name":"","category":"drug أو acc","left":رقم أو null,"want":رقم أو null}]}. drug أدوية، acc إكسسوار ومستلزمات وتجميل. left لما يقول فاضل، want لما يقول عاوز. ما تغيّرش الأسماء ولا التركيزات ولا تخمّن أرقام. الكلام:\n'+t);if(Array.isArray(r.items))return r.items}
+    try{const r=await gemini('حوّل كلام صيدلي مصري لأصناف نواقص. رجّع JSON فقط: {"items":[{"name":"","category":"drug أو acc","left":رقم أو null,"want":رقم أو null}]}. drug أدوية، acc إكسسوار ومستلزمات وتجميل. left لما يقول فاضل، want لما يقول عاوز. الأسماء جاية من تعرّف صوتي وممكن تكون متسمعة غلط: لو متأكد من الصنف المقصود في السوق المصري اكتب اسمه التجاري الصحيح في name، وحط اللي اتقال زي ما هو في said. ما تغيّرش التركيز ولا الشكل الدوائي ولا تضيف تركيز ما اتقالش، ولا تبدّل صنف ببديل أو بالمادة الفعالة. لو مش متأكد أو فيه أكتر من صنف قريب سيب الاسم زي ما اتقال وخلي sure=false. ما تخمّنش أرقام. كل عنصر فيه كمان said و sure. الكلام:\n'+t);if(Array.isArray(r.items))return r.items}
     catch(e){say('الفرز الذكي مش متاح دلوقتي، فرزت بالطريقة البسيطة.')}
   }
   return localParse(t);
@@ -94,6 +94,7 @@ function addItems(got){
     const old=items.find(x=>!x.done&&norm(x.name)===norm(g.name));
     const it={id:old?old.id:'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
       name:String(g.name).slice(0,120),cat:g.category==='acc'?'acc':'drug',
+      said:g.said&&norm(g.said)!==norm(g.name)?String(g.said).slice(0,120):(old?.said||''),check:g.sure===false,
       left:num(g.left)??old?.left??null,want:num(g.want)??old?.want??null,urgent:!!old?.urgent,done:false};
     lastAdd.push({id:it.id,old:old?{...old}:null});save(it);
   }
@@ -118,7 +119,7 @@ function render(){
   $('list').replaceChildren(...(rows.length?rows.map(it=>el('li',{},
     tab==='done'?el('button',{textContent:'رجّعه',onclick:()=>save({...it,done:false})})
       :el('button',{className:'star'+(it.urgent?' on':''),textContent:it.urgent?'★':'☆',ariaLabel:'مستعجل',onclick:()=>save({...it,urgent:!it.urgent})}),
-    el('button',{className:'nm',onclick:()=>openEdit(it)},it.name,el('small',{className:'note',textContent:' — '+(it.by||'')})),
+    el('button',{className:'nm',onclick:()=>openEdit(it)},it.name,el('small',{className:'note',textContent:(it.check?' ⚠️ اتأكد من الاسم':'')+(it.said?' (قلت: '+it.said+')':'')+' — '+(it.by||'')})),
     el('span',{className:'q'+(it.want==null?' l':''),textContent:qty(it)}))):[el('li',{className:'note',textContent:'مفيش أصناف هنا لسه.'})]));
 }
 function openEdit(it){
@@ -127,7 +128,7 @@ function openEdit(it){
   const c=el('select',{},el('option',{value:'drug',textContent:'أدوية'}),el('option',{value:'acc',textContent:'إكسسوار'}));c.value=it.cat;
   const close=()=>box.hidden=true;
   box.replaceChildren(el('h2',{textContent:'تعديل الصنف'}),n,el('div',{className:'row'},el('span',{className:'g'},l),el('span',{className:'g'},w)),c,
-    el('div',{className:'row'},el('button',{className:'p g',textContent:'حفظ',onclick:()=>{save({...it,name:n.value.trim()||it.name,left:num(l.value),want:num(w.value),cat:c.value});close()}}),
+    el('div',{className:'row'},el('button',{className:'p g',textContent:'حفظ',onclick:()=>{save({...it,said:'',check:false,name:n.value.trim()||it.name,left:num(l.value),want:num(w.value),cat:c.value});close()}}),
     el('button',{textContent:'امسح نهائي',onclick:()=>{drop(it.id);close()}}),el('button',{textContent:'إلغاء',onclick:close})));
   box.scrollIntoView({block:'nearest'});
 }
