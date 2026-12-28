@@ -55,6 +55,19 @@ const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.ap
 let fb,db,auth,uid=null,key='',device='',unsub=[],items=[],tab='drug',lastAdd=[],ready=false;
 const say=t=>$('msg').textContent=t;
 const norm=s=>String(s).toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim();
+const enNum=s=>String(s).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+const UNITS={'جرام':'جم','غرام':'جم','g':'جم','gm':'جم','gram':'جم','مليجرام':'مجم','ملليجرام':'مجم','ملجم':'مجم','ملغ':'مجم','mg':'مجم','مللي':'مل','ملي':'مل','ml':'مل'};
+const same=s=>norm(enNum(s)).replace(/(\d)(?=[^\d\s.%\/])/g,'$1 ').replace(/([^\d\s.\/])(?=\d)/g,'$1 ').split(' ').map(w=>UNITS[w]||w).join(' ');
+const low=(a,b)=>a==null?(b??null):b==null?a:Math.min(a,b);
+function merge(){
+  const seen=new Map();
+  for(const it of items.filter(x=>!x.done).sort((a,b)=>a.id.localeCompare(b.id))){
+    const k=same(it.name),first=seen.get(k);
+    if(!first){seen.set(k,it);continue}
+    const m={...first,left:low(first.left,it.left),want:low(first.want,it.want),urgent:!!(first.urgent||it.urgent)};
+    seen.set(k,m);save(m);drop(it.id);
+  }
+}
 const num=v=>v===null||v===''||v===undefined||!isFinite(v)?null:Math.max(0,Math.round(+v));
 
 function save(it){
@@ -82,7 +95,7 @@ async function gemini(prompt,blob){
 }
 async function parse(t){
   if(key&&navigator.onLine){
-    try{const r=await gemini('حوّل كلام صيدلي مصري لأصناف نواقص. رجّع JSON فقط: {"items":[{"name":"","category":"drug أو acc","left":رقم أو null,"want":رقم أو null}]}. drug أدوية، acc إكسسوار ومستلزمات وتجميل. left لما يقول فاضل، want لما يقول عاوز. الأسماء جاية من تعرّف صوتي وممكن تكون متسمعة غلط: لو متأكد من الصنف المقصود في السوق المصري اكتب اسمه التجاري الصحيح في name، وحط اللي اتقال زي ما هو في said. ما تغيّرش التركيز ولا الشكل الدوائي ولا تضيف تركيز ما اتقالش، ولا تبدّل صنف ببديل أو بالمادة الفعالة. لو مش متأكد أو فيه أكتر من صنف قريب سيب الاسم زي ما اتقال وخلي sure=false. ما تخمّنش أرقام. كل عنصر فيه كمان said و sure. الكلام:\n'+t);if(Array.isArray(r.items))return r.items}
+    try{const r=await gemini('حوّل كلام صيدلي مصري لأصناف نواقص. رجّع JSON فقط: {"items":[{"name":"","category":"drug أو acc","left":رقم أو null,"want":رقم أو null}]}. drug أدوية، acc إكسسوار ومستلزمات وتجميل. left لما يقول فاضل، want لما يقول عاوز. الأسماء جاية من تعرّف صوتي وممكن تكون متسمعة غلط: لو متأكد من الصنف المقصود في السوق المصري اكتب اسمه التجاري الصحيح في name، وحط اللي اتقال زي ما هو في said. ما تغيّرش التركيز ولا الشكل الدوائي ولا تضيف تركيز ما اتقالش، ولا تبدّل صنف ببديل أو بالمادة الفعالة. لو مش متأكد أو فيه أكتر من صنف قريب سيب الاسم زي ما اتقال وخلي sure=false. ما تخمّنش أرقام. كل عنصر فيه كمان said و sure. لو الصنف هو نفسه واحد من الأصناف المكتوبة قبل كده (نفس التركيز والشكل) استخدم اسمه بالحرف. الأصناف المكتوبة قبل كده: '+JSON.stringify(items.filter(x=>!x.done).map(x=>x.name))+'. الكلام:\n'+t);if(Array.isArray(r.items))return r.items}
     catch(e){say('الفرز الذكي مش متاح دلوقتي، فرزت بالطريقة البسيطة.')}
   }
   return localParse(t);
@@ -91,11 +104,11 @@ function addItems(got){
   lastAdd=[];
   for(const g of got){
     if(!g||!g.name)continue;
-    const old=items.find(x=>!x.done&&norm(x.name)===norm(g.name));
+    const old=items.find(x=>!x.done&&same(x.name)===same(g.name));
     const it={id:old?old.id:'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
-      name:String(g.name).slice(0,120),cat:g.category==='acc'?'acc':'drug',
+      name:old?old.name:enNum(g.name).slice(0,120),cat:g.category==='acc'?'acc':'drug',
       said:g.said&&norm(g.said)!==norm(g.name)?String(g.said).slice(0,120):(old?.said||''),check:g.sure===false,
-      left:num(g.left)??old?.left??null,want:num(g.want)??old?.want??null,urgent:!!old?.urgent,done:false};
+      left:low(num(g.left),old?.left),want:low(num(g.want),old?.want),urgent:!!old?.urgent,done:false};
     lastAdd.push({id:it.id,old:old?{...old}:null});save(it);
   }
 }
@@ -107,7 +120,7 @@ $('add').onclick=async()=>{
   $('text').value='';$('add').disabled=false;$('undo').hidden=!lastAdd.length;
   say('اتضاف '+lastAdd.length+' صنف.');
 };
-$('undo').onclick=async()=>{for(const a of lastAdd)a.old?await save(a.old):await drop(a.id);lastAdd=[];$('undo').hidden=true;say('اتلغت آخر إضافة.')};
+$('undo').onclick=async()=>{for(const a of [...lastAdd].reverse())a.old?await save(a.old):await drop(a.id);lastAdd=[];$('undo').hidden=true;say('اتلغت آخر إضافة.')};
 
 const qty=it=>[it.left!=null?'فاضل '+it.left:'',it.want!=null?'عاوز '+it.want:''].filter(Boolean).join(' · ');
 function render(){
@@ -249,7 +262,7 @@ async function start(){
     F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()}).catch(()=>{});
     const fail=()=>$('status').textContent='مقدرتش أحمّل البيانات. راجع قواعد Firestore.';
     unsub=[
-      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email;render()},fail),
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email;render();if(!s.metadata?.fromCache)merge()},fail),
       F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key},fail),
       F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>$('devs').textContent='الموبايلات: '+s.docs.map(d=>d.data().name).join('، '),fail)
     ];
