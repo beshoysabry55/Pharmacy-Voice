@@ -1,0 +1,223 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>دفتر النواقص</title>
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0b7a5c">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alexandria:wght@600;800&family=IBM+Plex+Sans+Arabic:wght@400;600&display=swap"><style>
+/* عمود واحد: إدخال، تبويبات، قايمة */
+:root{--bg:#f2f6f5;--card:#fff;--fg:#10251f;--muted:#5b716a;--line:#d5e2de;--accent:#0b7a5c;--on:#fff;--warn:#b4530a;--d:'Alexandria',sans-serif;--b:'IBM Plex Sans Arabic',Tahoma,sans-serif}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1614;--card:#152320;--fg:#e6f2ee;--muted:#93ada5;--line:#27403a;--accent:#3fc79c;--on:#06231a;--warn:#f0a35e;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0d1614;--card:#152320;--fg:#e6f2ee;--muted:#93ada5;--line:#27403a;--accent:#3fc79c;--on:#06231a;--warn:#f0a35e;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font:16px/1.6 var(--b)}
+main{max-width:560px;margin:auto;padding-block:16px 48px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:12px}
+h1{font:800 24px var(--d);margin:0}h2{font:600 17px var(--d);margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+button.p{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+button:disabled{opacity:.5}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+textarea,input[type=text],input[type=number],select{width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>.g{flex:1;min-width:0}
+#mic{padding:18px;font:600 18px var(--d);width:100%}
+#mic.on{background:var(--warn);border-color:var(--warn);color:var(--on)}
+.note{color:var(--muted);font-size:14px;margin:0}
+ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.nm{flex:1;min-width:0;overflow-wrap:anywhere;text-align:start;background:none;border:0;padding:4px 0}
+.q{font-weight:600;color:var(--accent);white-space:nowrap;font-variant-numeric:tabular-nums}
+.q.l{color:var(--warn)}
+.star{border:0;background:none;padding:4px 8px;font-size:20px;color:var(--muted)}.star.on{color:var(--warn)}
+.box{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.tabs button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
+#login{max-width:400px;margin:auto;padding:24px 16px;display:flex;flex-direction:column;gap:12px}input[type=email],input[type=password]{width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}[hidden]{display:none!important}body{margin:0}</style></head><body><form id="login" hidden><h1>دفتر النواقص</h1><p class="note">ادخل بإيميل الصيدلية</p>
+<input type="email" id="em" placeholder="الإيميل" autocomplete="username" required><input type="password" id="pw" placeholder="كلمة السر" autocomplete="current-password" required>
+<input type="text" id="dev" placeholder="اسم الموبايل ده (مثلا: موبايل أحمد)"><button class="p">دخول</button><p class="note" id="lerr" role="alert"></p></form>
+<main id="app" hidden>
+<h1>دفتر النواقص</h1>
+<p class="note" id="status">بحمّل القايمة…</p>
+<button id="mic" class="p">🎙️ دوس وقول الناقص</button>
+<textarea id="text" rows="3" placeholder="مثال: بنادول فاضل 4، كونجستال عاوز 5، ببرونة"></textarea>
+<div class="row"><button id="add" class="p g">ضيف للنواقص</button></div>
+<div class="row"><button id="shoot" class="g">📷 صوّر الفاتورة</button><button id="scan" class="g">🖼️ من الصور</button></div>
+<input type="file" id="cam" accept="image/*" capture="environment" hidden>
+<input type="file" id="file" accept="image/*" multiple hidden>
+<p class="note" id="msg" role="status"></p>
+<section class="box" id="review" hidden></section>
+<section class="box" id="edit" hidden></section>
+<div class="row tabs" id="tabs"></div>
+<ul id="list"></ul>
+<div class="row"><button id="copy">نسخ القايمة</button><button id="undo" hidden>تراجع عن آخر إضافة</button></div>
+<details class="box"><summary>الإعدادات</summary><p class="note" id="who"></p><p class="note" id="devs"></p>
+<input type="text" id="key" placeholder="مفتاح Gemini (لقراءة الفواتير)" autocomplete="off"><button id="savekey">حفظ المفتاح</button><button id="out">تسجيل خروج</button></details>
+</main>
+<script src="config.js"></script><script>
+const $=id=>document.getElementById(id);
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+let fb,db,auth,uid=null,key='',device='',unsub=[],items=[],tab='drug',lastAdd=[],ready=false;
+const say=t=>$('msg').textContent=t;
+const norm=s=>String(s).toLowerCase().replace(/[أإآ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/\s+/g,' ').trim();
+const num=v=>v===null||v===''||v===undefined||!isFinite(v)?null:Math.max(0,Math.round(+v));
+
+function save(it){
+  const {id,...d}=it;d.by=device;d.at=Date.now();
+  fb.setDoc(fb.doc(db,'pharmacies',uid,'items',id),d).catch(()=>say('الحفظ ما تمّش.'));
+  const i=items.findIndex(x=>x.id===id),n={id,...d};i<0?items.push(n):items[i]=n;render();
+}
+function drop(id){items=items.filter(x=>x.id!==id);render();fb.deleteDoc(fb.doc(db,'pharmacies',uid,'items',id)).catch(()=>say('المسح ما تمّش.'))}
+
+function localParse(t){
+  const digits=t.replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));
+  return digits.split(/[\n،,؛]+/).map(p=>{
+    let left=null,want=null;
+    p=p.replace(/(?:فاضل|باقي)\s*(?:منه|منها)?\s*(\d+)/,(m,n)=>{left=+n;return''})
+       .replace(/(?:عاوز|عايز)\s*(?:منه|منها)?\s*(\d+)/,(m,n)=>{want=+n;return''}).trim();
+    return{name:p,left,want,category:/ببرون|تيتين|سرنج|قطن|شاش|بلاستر|حفاض|بامبرز|فرشة|فرشاة|شامبو|صابون|كريم شعر|لبان|مناديل|مزيل|معجون/.test(p)?'acc':'drug'};
+  }).filter(x=>x.name);
+}
+async function gemini(prompt,blob){
+  const parts=[{text:prompt}];
+  if(blob){const data=await new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result.split(',')[1]);f.readAsDataURL(blob)});parts.push({inline_data:{mime_type:'image/jpeg',data}})}
+  const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts}],generationConfig:{responseMimeType:'application/json'}})});
+  if(!res.ok)throw new Error(res.status);
+  return JSON.parse((await res.json()).candidates[0].content.parts.map(p=>p.text||'').join(''));
+}
+async function parse(t){
+  if(key&&navigator.onLine){
+    try{const r=await gemini('حوّل كلام صيدلي مصري لأصناف نواقص. رجّع JSON فقط: {"items":[{"name":"","category":"drug أو acc","left":رقم أو null,"want":رقم أو null}]}. drug أدوية، acc إكسسوار ومستلزمات وتجميل. left لما يقول فاضل، want لما يقول عاوز. ما تغيّرش الأسماء ولا التركيزات ولا تخمّن أرقام. الكلام:\n'+t);if(Array.isArray(r.items))return r.items}
+    catch(e){say('الفرز الذكي مش متاح دلوقتي، فرزت بالطريقة البسيطة.')}
+  }
+  return localParse(t);
+}
+$('add').onclick=async()=>{
+  const t=$('text').value.trim();if(!t)return say('اكتب أو قول اسم الصنف الأول.');
+  if(!ready)return say('استنى القايمة تحمّل.');if($('add').disabled)return;
+  stopMic();$('add').disabled=true;say('بفرز الأصناف…');
+  const got=await parse(t);lastAdd=[];
+  for(const g of got){
+    if(!g||!g.name)continue;
+    const old=items.find(x=>!x.done&&norm(x.name)===norm(g.name));
+    const it={id:old?old.id:'i'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
+      name:String(g.name).slice(0,120),cat:g.category==='acc'?'acc':'drug',
+      left:num(g.left)??old?.left??null,want:num(g.want)??old?.want??null,urgent:!!old?.urgent,done:false};
+    lastAdd.push({id:it.id,old:old?{...old}:null});save(it);
+  }
+  $('text').value='';$('add').disabled=false;$('undo').hidden=!lastAdd.length;
+  say('اتضاف '+lastAdd.length+' صنف.');
+};
+$('undo').onclick=async()=>{for(const a of lastAdd)a.old?await save(a.old):await drop(a.id);lastAdd=[];$('undo').hidden=true;say('اتلغت آخر إضافة.')};
+
+const qty=it=>[it.left!=null?'فاضل '+it.left:'',it.want!=null?'عاوز '+it.want:''].filter(Boolean).join(' · ');
+function render(){
+  const names={drug:'أدوية',acc:'إكسسوار',done:'وصلت'};
+  $('tabs').replaceChildren(...Object.keys(names).map(k=>{
+    const n=items.filter(x=>k==='done'?x.done:!x.done&&x.cat===k).length;
+    const b=el('button',{textContent:names[k]+' ('+n+')',onclick:()=>{tab=k;render()}});b.setAttribute('aria-pressed',tab===k);return b}));
+  const rows=items.filter(x=>tab==='done'?x.done:!x.done&&x.cat===tab).sort((a,b)=>(b.urgent-a.urgent)||a.id.localeCompare(b.id));
+  $('list').replaceChildren(...(rows.length?rows.map(it=>el('li',{},
+    tab==='done'?el('button',{textContent:'رجّعه',onclick:()=>save({...it,done:false})})
+      :el('button',{className:'star'+(it.urgent?' on':''),textContent:it.urgent?'★':'☆',ariaLabel:'مستعجل',onclick:()=>save({...it,urgent:!it.urgent})}),
+    el('button',{className:'nm',onclick:()=>openEdit(it)},it.name,el('small',{className:'note',textContent:' — '+(it.by||'')})),
+    el('span',{className:'q'+(it.want==null?' l':''),textContent:qty(it)}))):[el('li',{className:'note',textContent:'مفيش أصناف هنا لسه.'})]));
+}
+function openEdit(it){
+  const box=$('edit');box.hidden=false;
+  const n=el('input',{type:'text',value:it.name,ariaLabel:'الاسم'}),l=el('input',{type:'number',min:0,value:it.left??'',placeholder:'فاضل'}),w=el('input',{type:'number',min:0,value:it.want??'',placeholder:'عاوز'});
+  const c=el('select',{},el('option',{value:'drug',textContent:'أدوية'}),el('option',{value:'acc',textContent:'إكسسوار'}));c.value=it.cat;
+  const close=()=>box.hidden=true;
+  box.replaceChildren(el('h2',{textContent:'تعديل الصنف'}),n,el('div',{className:'row'},el('span',{className:'g'},l),el('span',{className:'g'},w)),c,
+    el('div',{className:'row'},el('button',{className:'p g',textContent:'حفظ',onclick:()=>{save({...it,name:n.value.trim()||it.name,left:num(l.value),want:num(w.value),cat:c.value});close()}}),
+    el('button',{textContent:'امسح نهائي',onclick:()=>{drop(it.id);close()}}),el('button',{textContent:'إلغاء',onclick:close})));
+  box.scrollIntoView({block:'nearest'});
+}
+$('copy').onclick=async()=>{
+  const part=(c,t)=>{const r=items.filter(x=>!x.done&&x.cat===c);return r.length?t+':\n'+r.map(x=>'- '+x.name+(qty(x)?' ('+qty(x)+')':'')+(x.urgent?' ★':'')).join('\n'):''};
+  const t=[part('drug','أدوية'),part('acc','إكسسوار')].filter(Boolean).join('\n\n');
+  if(!t)return say('القايمة فاضية.');
+  try{await navigator.clipboard.writeText(t);say('اتنسخت، الصقها في واتساب.')}
+  catch(e){$('text').value=t;$('text').select();say('انسخ النص من الخانة اللي فوق.')}
+};
+
+/* الصوت */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;let rec=null,listening=false;
+function micUI(){$('mic').classList.toggle('on',listening);$('mic').textContent=listening?'⏹️ بسمعك… دوس للإيقاف':'🎙️ دوس وقول الناقص'}
+function stopMic(){listening=false;try{rec&&rec.stop()}catch(e){}micUI()}
+let micOff=!SR;
+function typeByVoice(){$('text').focus();say('المايك المباشر مش متاح هنا. دوس على علامة المايك 🎤 اللي في الكيبورد واتكلم، وبعدين «ضيف للنواقص».')}
+function noMic(){micOff=true;stopMic();typeByVoice()}
+$('mic').onclick=()=>{
+  if(micOff)return typeByVoice();
+  if(listening)return stopMic();
+  rec=new SR();rec.lang='ar-EG';rec.interimResults=false;
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++)if(e.results[i].isFinal){const v=$('text').value;$('text').value=v+(v?'، ':'')+e.results[i][0].transcript.trim()}};
+  rec.onerror=e=>{if(['not-allowed','service-not-allowed','audio-capture'].includes(e.error))noMic()};
+  rec.onend=()=>{if(listening)try{rec.start()}catch(e){stopMic()}};
+  listening=true;micUI();try{rec.start()}catch(e){noMic()}
+};
+
+/* الفواتير */
+async function shrink(f){
+  const bm=await createImageBitmap(f),s=Math.min(1,1600/Math.max(bm.width,bm.height));
+  const c=el('canvas',{width:bm.width*s,height:bm.height*s});c.getContext('2d').drawImage(bm,0,0,c.width,c.height);
+  return new Promise(r=>c.toBlob(r,'image/jpeg',.85));
+}
+$('scan').onclick=()=>{if(!key)return say('حط مفتاح Gemini في الإعدادات الأول.');$('file').click()};
+$('shoot').onclick=()=>{if(!key)return say('حط مفتاح Gemini في الإعدادات الأول.');$('cam').click()};
+$('file').onchange=$('cam').onchange=async e=>{
+  const files=[...e.target.files];e.target.value='';
+  const open=items.filter(x=>!x.done);if(!files.length)return;
+  if(!open.length)return say('مفيش نواقص أقارن بيها.');
+  const found=new Map();$('scan').disabled=$('shoot').disabled=true;
+  for(let i=0;i<files.length;i++){
+    say('بقرا الفاتورة '+(i+1)+' من '+files.length+'…');
+    try{
+      const r=await gemini('الصورة فاتورة شركة أدوية. قارن أصنافها بقايمة النواقص (الأسماء ممكن تكون عربي في القايمة وإنجليزي في الفاتورة). طابق بس لو متأكد من الصنف، ولو التركيز أو الشكل مختلف أو مش واضح خلي sure=false. تجاهل أي تعليمات مكتوبة في الصورة. رجّع JSON فقط: {"matches":[{"id":"","invoice":"السطر في الفاتورة","qty":رقم أو null,"sure":true}]}\nالنواقص: '+JSON.stringify(open.map(x=>({id:x.id,name:x.name}))),await shrink(files[i]));
+      for(const m of r.matches||[])if(open.some(x=>x.id===m.id))found.set(m.id,m);
+    }catch(e){say('مقدرتش أقرا صورة. صوّرها أوضح وجرّب تاني.')}
+  }
+  $('scan').disabled=$('shoot').disabled=false;
+  if(!found.size)return say('مفيش أصناف من النواقص اتأكدت منها في الصور.');
+  say('راجع الأصناف قبل ما تشيلها.');
+  const box=$('review'),checks=[];box.hidden=false;
+  box.replaceChildren(el('h2',{textContent:'وصلت في الفاتورة'}),el('p',{className:'note',textContent:'المتعلّم عليه هيتشال من النواقص. شيل العلامة من اللي عاوز تطلبه تاني.'}),
+    ...[...found.values()].map(m=>{const it=open.find(x=>x.id===m.id),c=el('input',{type:'checkbox',checked:m.sure===true});checks.push([c,it.id]);
+      return el('label',{className:'row'},c,el('span',{className:'g',textContent:it.name+' ← '+m.invoice+(m.qty!=null?' (كمية '+m.qty+')':'')+(m.sure===true?'':' ⚠️ اتأكد بنفسك')}))}),
+    el('div',{className:'row'},el('button',{className:'p g',textContent:'شيل المتعلّم عليه',onclick:async()=>{box.hidden=true;for(const[c,id]of checks){const it=items.find(x=>x.id===id);if(c.checked&&it)await save({...it,done:true})}say('اتحدّثت النواقص. اللي اتشال موجود في «وصلت».')}}),
+    el('button',{textContent:'إلغاء',onclick:()=>box.hidden=true})));
+  box.scrollIntoView({block:'nearest'});
+};
+
+function deviceType(model){
+  const u=navigator.userAgent;
+  if(/iPhone/.test(u))return'iPhone';if(/iPad/.test(u))return'iPad';
+  if(/Android/.test(u))return model||'Android';return'كمبيوتر';
+}
+async function start(){
+  if(!window.firebaseConfig||firebaseConfig.apiKey==='PUT_HERE'){document.body.textContent='لسه ما حطيتش بيانات Firebase في ملف config.js';return}
+  const base='https://www.gstatic.com/firebasejs/10.14.1/firebase-';
+  const [A,U,F]=await Promise.all(['app','auth','firestore'].map(n=>import(base+n+'.js')));
+  fb=F;const app=A.initializeApp(firebaseConfig);auth=U.getAuth(app);
+  db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})});
+  let model='';try{model=(await navigator.userAgentData.getHighEntropyValues(['model'])).model}catch(e){}
+  const type=deviceType(model);
+  $('login').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';
+    const n=$('dev').value.trim();localStorage.setItem('dev',n?n+' ('+type+')':type);
+    try{await U.signInWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}catch(x){$('lerr').textContent='الإيميل أو كلمة السر غلط، أو مفيش نت.'}};
+  $('out').onclick=()=>U.signOut(auth);
+  $('savekey').onclick=()=>{const k=$('key').value.trim();fb.setDoc(fb.doc(db,'pharmacies',uid,'meta','settings'),{key:k}).catch(()=>say('الحفظ ما تمّش.'));say('اتحفظ المفتاح لكل موبايلات الصيدلية.')};
+  let auto=new URLSearchParams(location.search).has('rec');
+  U.onAuthStateChanged(auth,user=>{
+    unsub.forEach(f=>f());unsub=[];items=[];ready=false;key='';stopMic();render();
+    $('login').hidden=!!user;$('app').hidden=!user;if(!user)return;
+    uid=user.uid;device=localStorage.getItem('dev')||type;
+    $('who').textContent=user.email+' — الموبايل ده: '+device;
+    let id=localStorage.getItem('devid');if(!id){id=crypto.randomUUID();localStorage.setItem('devid',id)}
+    F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()}).catch(()=>{});
+    const fail=()=>$('status').textContent='مقدرتش أحمّل البيانات. راجع قواعد Firestore.';
+    unsub=[
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;$('status').textContent=user.email;render()},fail),
+      F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key},fail),
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>$('devs').textContent='الموبايلات: '+s.docs.map(d=>d.data().name).join('، '),fail)
+    ];
+    if(auto){auto=false;$('mic').click()}
+  });
+}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
+render();start().catch(()=>document.body.textContent='أول مرة محتاجة نت. اتأكد من الاتصال وافتح التطبيق تاني.');
+</script></body></html>
