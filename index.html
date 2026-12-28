@@ -28,8 +28,8 @@ li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid
 .tabs button[aria-pressed=true]{background:var(--fg);color:var(--bg)}
 #login{max-width:400px;margin:auto;padding:24px 16px;display:flex;flex-direction:column;gap:12px}input[type=email],input[type=password]{width:100%;box-sizing:border-box;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}[hidden]{display:none!important}body{margin:0}</style></head><body><form id="login" hidden><h1>دفتر النواقص</h1><p class="note">ادخل بإيميل الصيدلية</p>
 <input type="email" id="em" placeholder="الإيميل" autocomplete="username" required><input type="password" id="pw" placeholder="كلمة السر" autocomplete="current-password" required>
-<input type="text" id="dev" placeholder="اسم الموبايل ده (مثلا: موبايل أحمد)"><button class="p">دخول</button><p class="note" id="lerr" role="alert"></p></form>
-<main id="app" hidden>
+<input type="text" id="dev" placeholder="اسم الموبايل ده (مثلا: موبايل أحمد)"><button class="p">دخول</button><button type="button" id="back" hidden>رجوع</button><p class="note" id="lerr" role="alert"></p></form>
+<main id="app" hidden><select id="acct" aria-label="الصيدلية" hidden></select>
 <h1>دفتر النواقص</h1>
 <p class="note" id="status">بحمّل القايمة…</p>
 <button id="mic" class="p">🎙️ دوس وقول الناقص</button>
@@ -46,7 +46,7 @@ li{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid
 <div class="row tabs" id="tabs"></div>
 <ul id="list"></ul>
 <div class="row"><button id="dedupe">🧹 دمج المكرر</button><button id="copy">نسخ القايمة</button><button id="undo" hidden>تراجع عن آخر إضافة</button></div>
-<details class="box"><summary>الإعدادات</summary><p class="note" id="who"></p><p class="note" id="devs"></p>
+<details class="box"><summary>الإعدادات</summary><p class="note" id="who"></p><p class="note">الموبايلات المسجّلة:</p><div id="devs"></div><input type="password" id="newpw" placeholder="كلمة سر جديدة (6 على الأقل)" autocomplete="new-password"><button id="chpw">تغيير كلمة السر</button><p class="note" id="smsg" role="status"></p>
 <input type="text" id="key" placeholder="مفتاح Gemini (لقراءة الفواتير)" autocomplete="off"><button id="savekey">حفظ المفتاح</button><button id="out">تسجيل خروج</button></details>
 </main>
 <script src="config.js"></script><script>
@@ -276,33 +276,53 @@ async function start(){
   if(!window.firebaseConfig||firebaseConfig.apiKey==='PUT_HERE'){document.body.textContent='لسه ما حطيتش بيانات Firebase في ملف config.js';return}
   const base='https://www.gstatic.com/firebasejs/10.14.1/firebase-';
   const [A,U,F]=await Promise.all(['app','auth','firestore'].map(n=>import(base+n+'.js')));
-  fb=F;const app=A.initializeApp(firebaseConfig);auth=U.getAuth(app);
+  fb=F;const app=slot?A.initializeApp(firebaseConfig,slot):A.initializeApp(firebaseConfig);auth=U.getAuth(app);
   db=F.initializeFirestore(app,{localCache:F.persistentLocalCache({tabManager:F.persistentMultipleTabManager()})});
   let model='';try{model=(await navigator.userAgentData.getHighEntropyValues(['model'])).model}catch(e){}
   const type=deviceType(model);
   $('login').onsubmit=async e=>{e.preventDefault();$('lerr').textContent='';
     const n=$('dev').value.trim();localStorage.setItem('dev',n?n+' ('+type+')':type);
     try{await U.signInWithEmailAndPassword(auth,$('em').value.trim(),$('pw').value)}catch(x){$('lerr').textContent='الإيميل أو كلمة السر غلط، أو مفيش نت.'}};
-  $('out').onclick=()=>U.signOut(auth);
+  $('out').onclick=async()=>{const rest=accounts().filter(a=>a.slot!==slot);localStorage.setItem('accts',JSON.stringify(rest));await U.signOut(auth);if(rest.length)go(rest[0].slot)};
+  $('chpw').onclick=async()=>{const v=$('newpw').value,t=m=>$('smsg').textContent=m;if(v.length<6)return t('كلمة السر لازم 6 على الأقل.');
+    try{await U.updatePassword(auth.currentUser,v);$('newpw').value='';t('اتغيرت. باقي الموبايلات هتخرج خلال حوالي ساعة وتحتاج الكلمة الجديدة.')}
+    catch(x){t(x.code==='auth/requires-recent-login'?'للأمان: سجّل خروج وادخل تاني، وبعدين غيّرها.':'ما اتغيرتش، جرّب تاني.')}};
   $('savekey').onclick=()=>{const k=$('key').value.trim();fb.setDoc(fb.doc(db,'pharmacies',uid,'meta','settings'),{key:k}).catch(()=>say('الحفظ ما تمّش.'));say('اتحفظ المفتاح لكل موبايلات الصيدلية.')};
   U.onAuthStateChanged(auth,user=>{
-    unsub.forEach(f=>f());unsub=[];ready=false;merged=false;key='';if(!user){items=[];stopMic();try{localStorage.removeItem('last')}catch(e){}}render();
+    unsub.forEach(f=>f());unsub=[];ready=false;merged=false;key='';if(!user){items=[];stopMic();try{localStorage.removeItem(LK)}catch(e){}}render();
     $('login').hidden=!!user;$('app').hidden=!user;if(!user)return;
+    const list=accounts().filter(a=>a.slot!==slot);list.push({slot,email:user.email});localStorage.setItem('accts',JSON.stringify(list));switcher();
     uid=user.uid;device=localStorage.getItem('dev')||type;
     $('who').textContent=user.email+' — الموبايل ده: '+device;
     let id=localStorage.getItem('devid');if(!id){id=crypto.randomUUID();localStorage.setItem('devid',id)}
-    F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()}).catch(()=>{});
+    F.setDoc(F.doc(db,'pharmacies',uid,'devices',id),{name:device,seen:Date.now()},{merge:true}).catch(()=>{});
     const fail=()=>$('status').textContent='مقدرتش أحمّل البيانات. راجع قواعد Firestore.';
     unsub=[
-      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),{includeMetadataChanges:true},s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;try{localStorage.setItem('last',JSON.stringify({email:user.email,items}))}catch(e){}$('status').textContent=user.email+' · نسخة 6';render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'items'),{includeMetadataChanges:true},s=>{items=s.docs.map(d=>({id:d.id,...d.data()}));ready=true;try{localStorage.setItem(LK,JSON.stringify({email:user.email,items}))}catch(e){}$('status').textContent=user.email+' · نسخة 7';render();if(!s.metadata?.fromCache){merge();firstMerge()}},fail),
       F.onSnapshot(F.doc(db,'pharmacies',uid,'meta','settings'),d=>{key=d.data()?.key||'';$('key').value=key;firstMerge()},fail),
-      F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>$('devs').textContent='الموبايلات: '+s.docs.map(d=>d.data().name).join('، '),fail)
+      F.onSnapshot(F.collection(db,'pharmacies',uid,'devices'),s=>{
+        if(s.docs.some(d=>d.id===id&&d.data().blocked)){$('lerr').textContent='الموبايل ده اتحذف من الصيدلية.';U.signOut(auth);return}
+        const block=(d,v)=>F.setDoc(F.doc(db,'pharmacies',uid,'devices',d),{blocked:v},{merge:true}).catch(()=>$('smsg').textContent='ما تمّش.');
+        $('devs').replaceChildren(...s.docs.map(d=>{const x=d.data(),off=!!x.blocked;
+          return el('div',{className:'row'},el('span',{className:'g',textContent:(x.name||'موبايل')+(d.id===id?' (الموبايل ده)':'')+(off?' — محذوف':'')}),
+            d.id===id?'':el('button',{textContent:off?'رجّعه':'احذف',onclick:()=>block(d.id,!off)}))}));
+      },fail)
     ];
     if(auto){auto=false;$('mic').click()}
   });
 }
 let auto=new URLSearchParams(location.search).has('rec');
-try{const last=JSON.parse(localStorage.getItem('last'));if(last){items=last.items||[];$('app').hidden=false;$('status').textContent=last.email;if(auto){auto=false;setTimeout(()=>$('mic').click())}}}catch(e){}
+const slot=localStorage.getItem('slot')||'',LK='last'+slot;
+function accounts(){try{return JSON.parse(localStorage.getItem('accts'))||[]}catch(e){return[]}}
+function go(x){localStorage.setItem('slot',x);location.replace('index.html')}
+function switcher(){
+  const l=accounts(),sel=$('acct');sel.hidden=!l.length;
+  sel.replaceChildren(...l.map(a=>el('option',{value:a.slot,textContent:'🏥 '+a.email})),el('option',{value:'+',textContent:'➕ أضف صيدلية تانية'}));sel.value=slot;
+  sel.onchange=()=>go(sel.value==='+'?'p'+Date.now():sel.value);
+  const others=l.filter(a=>a.slot!==slot);$('back').hidden=!others.length||others.length<l.length;$('back').onclick=()=>go(others[0].slot);
+}
+switcher();
+try{const last=JSON.parse(localStorage.getItem(LK));if(last){items=last.items||[];$('app').hidden=false;$('status').textContent=last.email;if(auto){auto=false;setTimeout(()=>$('mic').click())}}}catch(e){}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js');
 render();start().catch(()=>document.body.textContent='أول مرة محتاجة نت. اتأكد من الاتصال وافتح التطبيق تاني.');
 </script></body></html>
